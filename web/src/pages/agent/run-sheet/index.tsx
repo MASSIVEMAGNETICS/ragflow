@@ -10,10 +10,11 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BeginId } from '../constant';
 import DebugContent from '../debug-content';
-import { useGetBeginNodeDataQuery } from '../hooks/use-get-begin-query';
+import { useGetBeginNodeDataInputs } from '../hooks/use-get-begin-query';
 import { useSaveGraphBeforeOpeningDebugDrawer } from '../hooks/use-save-graph';
 import { BeginQuery } from '../interface';
 import useGraphStore from '../store';
+import { buildBeginQueryWithObject } from '../utils';
 
 const RunSheet = ({
   hideModal,
@@ -22,8 +23,7 @@ const RunSheet = ({
   const { t } = useTranslation();
   const { updateNodeForm, getNode } = useGraphStore((state) => state);
 
-  const getBeginNodeDataQuery = useGetBeginNodeDataQuery();
-  const query: BeginQuery[] = getBeginNodeDataQuery();
+  const inputs = useGetBeginNodeDataInputs();
 
   const { handleRun, loading } = useSaveGraphBeforeOpeningDebugDrawer(
     showChatModal!,
@@ -34,16 +34,7 @@ const RunSheet = ({
       const beginNode = getNode(BeginId);
       const inputs: Record<string, BeginQuery> = beginNode?.data.form.inputs;
 
-      const nextInputs = Object.keys(inputs).reduce<Record<string, BeginQuery>>(
-        (pre, key) => {
-          const item = nextValues.find((x) => x.key === key);
-          if (item) {
-            pre[key] = { ...item };
-          }
-          return pre;
-        },
-        {},
-      );
+      const nextInputs = buildBeginQueryWithObject(inputs, nextValues);
 
       const currentNodes = updateNodeForm(BeginId, nextInputs, ['inputs']);
       handleRun(currentNodes);
@@ -60,16 +51,18 @@ const RunSheet = ({
   );
 
   return (
-    <Sheet onOpenChange={hideModal} open>
-      <SheetContent className={cn('top-20 p-2')}>
+    <Sheet onOpenChange={hideModal} open modal={false}>
+      <SheetContent className={cn('top-20 px-0 flex flex-col')}>
         <SheetHeader>
           <SheetTitle>{t('flow.testRun')}</SheetTitle>
-          <DebugContent
-            ok={onOk}
-            parameters={query}
-            loading={loading}
-          ></DebugContent>
         </SheetHeader>
+        <DebugContent
+          ok={onOk}
+          parameters={inputs}
+          loading={loading}
+          className="flex-1 overflow-auto min-h-0 pb-5"
+          maxHeight="max-h-[83vh]"
+        ></DebugContent>
       </SheetContent>
     </Sheet>
   );

@@ -1,12 +1,11 @@
-import { useFetchNextChunkList, useSwitchChunk } from '@/hooks/chunk-hooks';
-import type { PaginationProps } from 'antd';
-import { Flex, Pagination, Space, Spin, message } from 'antd';
-import classNames from 'classnames';
-import { useCallback, useState } from 'react';
+import {
+  useFetchNextChunkList,
+  useSwitchChunk,
+} from '@/hooks/use-chunk-request';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ChunkCard from './components/chunk-card';
 import CreatingModal from './components/chunk-creating-modal';
-import DocumentPreview from './components/document-preview/preview';
 import {
   useChangeChunkTextMode,
   useDeleteChunkByIds,
@@ -17,11 +16,32 @@ import {
 
 import ChunkResultBar from './components/chunk-result-bar';
 import CheckboxSets from './components/chunk-result-bar/checkbox-sets';
-import DocumentHeader from './components/document-preview/document-header';
+import DocumentViewSwitch from './components/document-view-switch';
+// import DocumentHeader from './components/document-preview/document-header';
 
-import styles from './index.less';
+import { useGetDocumentUrl } from '@/components/document-preview/hooks';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import message from '@/components/ui/message';
+import {
+  RAGFlowPagination,
+  RAGFlowPaginationType,
+} from '@/components/ui/ragflow-pagination';
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from '@/components/ui/resizable';
+import { Spin } from '@/components/ui/spin';
+import {
+  QueryStringMap,
+  useNavigatePage,
+} from '@/hooks/logic-hooks/navigate-hooks';
+import { LucideArrowBigLeft } from 'lucide-react';
 
-const Chunk = () => {
+function Chunk() {
+  const [filterChunkIds, setFilterChunkIds] = useState<string[]>([]);
   const [selectedChunkIds, setSelectedChunkIds] = useState<string[]>([]);
   const { removeChunk } = useDeleteChunkByIds();
   const {
@@ -32,13 +52,14 @@ const Chunk = () => {
     handleInputChange,
     available,
     handleSetAvailable,
-  } = useFetchNextChunkList();
+    dataUpdatedAt,
+  } = useFetchNextChunkList(true, { chunkIds: filterChunkIds });
   const { handleChunkCardClick, selectedChunkId } = useHandleChunkCardClick();
-  const isPdf = documentInfo?.type === 'pdf';
 
   const { t } = useTranslation();
   const { changeChunkTextMode, textMode } = useChangeChunkTextMode();
   const { switchChunk } = useSwitchChunk();
+  const [chunkList, setChunkList] = useState(data);
   const {
     chunkUpdatingLoading,
     onChunkUpdatingOk,
@@ -48,8 +69,12 @@ const Chunk = () => {
     chunkUpdatingVisible,
     documentId,
   } = useUpdateChunk();
-
-  const onPaginationChange: PaginationProps['onShowSizeChange'] = (
+  const { navigateToDataFile, getQueryString } = useNavigatePage();
+  const fileUrl = useGetDocumentUrl(false);
+  useEffect(() => {
+    setChunkList(data);
+  }, [data]);
+  const onPaginationChange: RAGFlowPaginationType['onChange'] = (
     page,
     size,
   ) => {
@@ -78,6 +103,16 @@ const Chunk = () => {
       });
     },
     [],
+  );
+
+  const handleChunkIdsChange = useCallback(
+    (chunkIds: string[]) => {
+      setFilterChunkIds(chunkIds);
+      if (chunkIds.length === 0) {
+        pagination.onChange?.(1, pagination.pageSize);
+      }
+    },
+    [pagination],
   );
 
   const showSelectedChunkWarning = useCallback(() => {
@@ -111,112 +146,155 @@ const Chunk = () => {
         available_int: available,
         doc_id: documentId,
       });
-      if (!chunkIds && resCode === 0) {
+      if (ids?.length && resCode === 0) {
+        chunkList.forEach((x: any) => {
+          if (ids.indexOf(x['chunk_id']) > -1) {
+            x['available_int'] = available;
+          }
+        });
+        setChunkList(chunkList);
       }
     },
-    [switchChunk, documentId, selectedChunkIds, showSelectedChunkWarning],
+    [
+      switchChunk,
+      documentId,
+      selectedChunkIds,
+      showSelectedChunkWarning,
+      chunkList,
+    ],
   );
 
   const { highlights, setWidthAndHeight } =
     useGetChunkHighlights(selectedChunkId);
 
+  const fileType = useMemo(() => {
+    switch (documentInfo?.type) {
+      case 'doc':
+        return documentInfo?.name.split('.').pop() || 'doc';
+      case 'visual':
+        return documentInfo?.name.split('.').pop() || 'visual';
+      case 'docx':
+      case 'txt':
+      case 'md':
+      case 'mdx':
+      case 'pdf':
+        return documentInfo?.type;
+    }
+    return 'unknown';
+  }, [documentInfo]);
+
   return (
-    <>
-      <div className={styles.chunkPage}>
-        {/* <ChunkToolBar
-          selectAllChunk={selectAllChunk}
-          createChunk={showChunkUpdatingModal}
-          removeChunk={handleRemoveChunk}
-          checked={selectedChunkIds.length === data.length}
-          switchChunk={handleSwitchChunk}
-          changeChunkTextMode={changeChunkTextMode}
-          searchString={searchString}
-          handleInputChange={handleInputChange}
-          available={available}
-          handleSetAvailable={handleSetAvailable}
-        ></ChunkToolBar> */}
-        {/* <Divider></Divider> */}
-        <Flex flex={1} gap={'middle'}>
-          <div className="w-[40%]">
-            <div className="h-[100px] flex flex-col justify-end pb-[5px]">
-              <DocumentHeader {...documentInfo} />
-            </div>
-            {isPdf && (
-              <section className={styles.documentPreview}>
-                <DocumentPreview
+    <main className="h-dvh flex flex-col">
+      <PageHeader>
+        <Button
+          variant="outline"
+          onClick={navigateToDataFile(
+            getQueryString(QueryStringMap.id) as string,
+          )}
+        >
+          <LucideArrowBigLeft />
+          {t('common.back')}
+        </Button>
+      </PageHeader>
+
+      <Card className="mx-5 mb-5 flex-1 h-0 p-0 bg-transparent shadow-none">
+        <CardContent className="p-0 h-full flex flex-row divide-x-0.5 rtl:divide-x-reverse">
+          <ResizablePanelGroup direction="horizontal" className="flex-1">
+            <ResizablePanel defaultSize={40} minSize={30}>
+              <article className="h-full flex flex-col">
+                <DocumentViewSwitch
+                  documentInfo={documentInfo}
+                  fileType={fileType}
                   highlights={highlights}
                   setWidthAndHeight={setWidthAndHeight}
-                ></DocumentPreview>
-              </section>
-            )}
-          </div>
-          <Flex
-            vertical
-            className={isPdf ? styles.pagePdfWrapper : styles.pageWrapper}
-          >
-            <Spin spinning={loading} className={styles.spin} size="large">
-              <div className="h-[100px] flex flex-col justify-end pb-[5px]">
-                <div>
-                  <h2 className="text-[24px]">Chunk Result</h2>
-                  <div className="text-[14px] text-[#979AAB]">
-                    View the chunked segments used for embedding and retrieval.
-                  </div>
-                </div>
-              </div>
-              <div className=" rounded-[16px] bg-[#FFF]/10 pl-[20px] pb-[20px] pt-[20px] box-border	">
-                <ChunkResultBar
-                  handleInputChange={handleInputChange}
-                  searchString={searchString}
-                  changeChunkTextMode={changeChunkTextMode}
-                  createChunk={showChunkUpdatingModal}
-                  available={available}
-                  selectAllChunk={selectAllChunk}
-                  handleSetAvailable={handleSetAvailable}
+                  url={fileUrl}
+                  onChunkIdsChange={handleChunkIdsChange}
                 />
-                <div className="pt-[5px] pb-[5px]">
-                  <CheckboxSets
-                    selectAllChunk={selectAllChunk}
-                    checked={selectedChunkIds.length === data.length}
-                  />
-                </div>
-                <div className={styles.pageContent}>
-                  <Space
-                    direction="vertical"
-                    size={'middle'}
-                    className={classNames(styles.chunkContainer, {
-                      [styles.chunkOtherContainer]: !isPdf,
-                    })}
-                  >
-                    {data.map((item) => (
-                      <ChunkCard
-                        item={item}
-                        key={item.chunk_id}
-                        editChunk={showChunkUpdatingModal}
-                        checked={selectedChunkIds.some(
-                          (x) => x === item.chunk_id,
-                        )}
-                        handleCheckboxClick={handleSingleCheckboxClick}
+              </article>
+            </ResizablePanel>
+
+            <ResizableHandle
+              withHandle
+              className="bg-border-button w-[0.5px]"
+            />
+
+            <ResizablePanel defaultSize={60} minSize={30}>
+              <article className="h-full flex flex-col">
+                <header className="flex-0 p-5 pb-2.5 border-b-0.5 border-b-border-button">
+                  <h2 className="text-[24px]">{t('chunk.chunkResult')}</h2>
+                  <div className="text-[14px] text-text-secondary">
+                    {t('chunk.chunkResultTip')}
+                  </div>
+                </header>
+
+                <Spin spinning={loading} className="flex-1 h-0" size="large">
+                  <div className="relative @container h-full px-5 pb-5 overflow-hidden flex flex-col">
+                    <div
+                      className="
+                        sticky top-0 z-[1] bg-bg-base space-y-4 py-5
+                        @4xl:flex @4xl:justify-between @4xl:items-center
+                        @4xl:space-y-0 @4xl:gap-4
+                      "
+                      role="toolbar"
+                    >
+                      <ChunkResultBar
+                        className="@4xl:order-2"
+                        handleInputChange={handleInputChange}
+                        searchString={searchString}
+                        changeChunkTextMode={changeChunkTextMode}
+                        createChunk={showChunkUpdatingModal}
+                        available={available}
+                        selectAllChunk={selectAllChunk}
+                        handleSetAvailable={handleSetAvailable}
+                      />
+
+                      <CheckboxSets
+                        className="h-8"
+                        selectAllChunk={selectAllChunk}
                         switchChunk={handleSwitchChunk}
-                        clickChunkCard={handleChunkCardClick}
-                        selected={item.chunk_id === selectedChunkId}
-                        textMode={textMode}
-                      ></ChunkCard>
-                    ))}
-                  </Space>
-                </div>
-              </div>
-            </Spin>
-            <div className={styles.pageFooter}>
-              <Pagination
-                {...pagination}
-                total={total}
-                size={'small'}
-                onChange={onPaginationChange}
-              />
-            </div>
-          </Flex>
-        </Flex>
-      </div>
+                        removeChunk={handleRemoveChunk}
+                        checked={selectedChunkIds.length === data.length}
+                        selectedChunkIds={selectedChunkIds}
+                      />
+                    </div>
+
+                    <div className="space-y-4 flex-1 overflow-y-auto min-h-0">
+                      {chunkList.map((item) => (
+                        <ChunkCard
+                          item={item}
+                          key={item.chunk_id}
+                          editChunk={showChunkUpdatingModal}
+                          checked={selectedChunkIds.some(
+                            (x) => x === item.chunk_id,
+                          )}
+                          handleCheckboxClick={handleSingleCheckboxClick}
+                          switchChunk={handleSwitchChunk}
+                          clickChunkCard={handleChunkCardClick}
+                          selected={item.chunk_id === selectedChunkId}
+                          textMode={textMode}
+                          t={dataUpdatedAt}
+                        />
+                      ))}
+                    </div>
+
+                    <footer className="mt-5">
+                      <RAGFlowPagination
+                        pageSize={pagination.pageSize}
+                        current={pagination.current}
+                        total={total}
+                        onChange={(page, pageSize) => {
+                          onPaginationChange(page, pageSize);
+                        }}
+                      />
+                    </footer>
+                  </div>
+                </Spin>
+              </article>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </CardContent>
+      </Card>
+
       {chunkUpdatingVisible && (
         <CreatingModal
           doc_id={documentId}
@@ -228,8 +306,8 @@ const Chunk = () => {
           parserId={documentInfo.parser_id}
         />
       )}
-    </>
+    </main>
   );
-};
+}
 
 export default Chunk;

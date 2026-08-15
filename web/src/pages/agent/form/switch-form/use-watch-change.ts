@@ -9,9 +9,10 @@ export function useWatchFormChange(id?: string, form?: UseFormReturn) {
 
   useEffect(() => {
     // Manually triggered form updates are synchronized to the canvas
-    if (id && form?.formState.isDirty) {
-      values = form?.getValues();
-      let nextValues: any = {
+    console.log('🚀 ~ useWatchFormChange ~ values:', form?.formState.isDirty);
+    if (id) {
+      values = form?.getValues() || {};
+      const nextValues: any = {
         ...values,
         conditions:
           values?.conditions?.map((x: ISwitchCondition) => ({ ...x })) ?? [], // Changing the form value with useFieldArray does not change the array reference

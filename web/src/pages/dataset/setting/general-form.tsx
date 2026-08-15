@@ -1,6 +1,7 @@
-import { FormContainer } from '@/components/form-container';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { AvatarUpload } from '@/components/avatar-upload';
+import { SelectWithSearch } from '@/components/originui/select-with-search';
+import PageRankFormField from '@/components/page-rank-form-field';
+import { RAGFlowFormItem } from '@/components/ragflow-form';
 import {
   FormControl,
   FormField,
@@ -9,236 +10,128 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { useUpdateKnowledge } from '@/hooks/knowledge-hooks';
-import { transformFile2Base64 } from '@/utils/file-util';
-import { Loader2Icon, Pencil, Upload } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { LanguageTranslationMap } from '@/constants/common';
+import { isGoBackend } from '@/utils/backend-runtime';
+import { useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'umi';
+import { useKnowledgeBaseContext } from '../contexts/knowledge-base-context';
+import { EmbeddingModelItem } from './embedding-model-form-field';
+import { PermissionFormField } from './permission-form-field';
 
 export function GeneralForm() {
   const form = useFormContext();
   const { t } = useTranslation();
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarBase64Str, setAvatarBase64Str] = useState(''); // Avatar Image base64
-  // const [submitLoading, setSubmitLoading] = useState(false); // submit button loading
 
-  const { saveKnowledgeConfiguration, loading: submitLoading } =
-    useUpdateKnowledge();
-
-  const defaultValues = useMemo(
-    () => form.formState.defaultValues ?? {},
-    [form.formState.defaultValues],
-  );
-  const parser_id = defaultValues['parser_id'];
-  const { id: kb_id } = useParams();
-
-  // init avatar file if it exists in defaultValues
-  useEffect(() => {
-    if (!avatarFile) {
-      let avatarList = defaultValues['avatar'];
-      if (avatarList && avatarList.length > 0) {
-        setAvatarBase64Str(avatarList[0].thumbUrl);
-      }
-    }
-  }, [avatarFile, defaultValues]);
-
-  // input[type=file] on change event, get img base64
-  useEffect(() => {
-    if (avatarFile) {
-      (async () => {
-        // make use of img compression transformFile2Base64
-        setAvatarBase64Str(await transformFile2Base64(avatarFile));
-      })();
-    }
-  }, [avatarFile]);
+  const languageOptions = useMemo(() => {
+    return Object.keys(LanguageTranslationMap).map((x) => ({
+      label: x,
+      value: x,
+    }));
+  }, []);
 
   return (
     <>
-      <FormContainer className="space-y-10 p-10">
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem className="items-center space-y-0">
-              <div className="flex">
-                <FormLabel className="text-sm text-muted-foreground whitespace-nowrap w-1/4">
-                  <span className="text-red-600">*</span>
-                  {t('common.name')}
-                </FormLabel>
-                <FormControl className="w-3/4">
-                  <Input {...field}></Input>
-                </FormControl>
-              </div>
-              <div className="flex pt-1">
-                <div className="w-1/4"></div>
-                <FormMessage />
-              </div>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="description"
-          render={({ field }) => {
-            // null initialize empty string
-            if (typeof field.value === 'object' && !field.value) {
-              form.setValue('description', '  ');
-            }
-            return (
-              <FormItem className="items-center space-y-0">
-                <div className="flex">
-                  <FormLabel className="text-sm text-muted-foreground whitespace-nowrap w-1/4">
-                    {t('flow.description')}
-                  </FormLabel>
-                  <FormControl className="w-3/4">
-                    <Input {...field}></Input>
-                  </FormControl>
-                </div>
-                <div className="flex pt-1">
-                  <div className="w-1/4"></div>
-                  <FormMessage />
-                </div>
-              </FormItem>
-            );
-          }}
-        />
-        <FormField
-          control={form.control}
-          name="avatar"
-          render={({ field }) => (
-            <FormItem className="items-center space-y-0">
-              <div className="flex">
-                <FormLabel className="text-sm text-muted-foreground whitespace-nowrap w-1/4">
-                  {t('setting.avatar')}
-                </FormLabel>
-                <FormControl className="w-3/4">
-                  <>
-                    <div className="relative group">
-                      {!avatarBase64Str ? (
-                        <div className="w-[64px] h-[64px] grid place-content-center border border-dashed	rounded-md">
-                          <div className="flex flex-col items-center">
-                            <Upload />
-                            <p>Upload</p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="w-[64px] h-[64px] relative grid place-content-center">
-                          <Avatar className="w-[64px] h-[64px]">
-                            <AvatarImage
-                              className=" block"
-                              src={avatarBase64Str}
-                              alt=""
-                            />
-                            <AvatarFallback></AvatarFallback>
-                          </Avatar>
-                          <div className="absolute inset-0 bg-[#000]/20 group-hover:bg-[#000]/60">
-                            <Pencil
-                              size={20}
-                              className="absolute right-2 bottom-0 opacity-50 hidden group-hover:block"
-                            />
-                          </div>
-                        </div>
-                      )}
-                      <Input
-                        placeholder=""
-                        // {...field}
-                        type="file"
-                        title=""
-                        accept="image/*"
-                        className="absolute top-0 left-0 w-full h-full opacity-0 cursor-pointer"
-                        onChange={(ev) => {
-                          const file = ev.target?.files?.[0];
-                          if (
-                            /\.(jpg|jpeg|png|webp|bmp)$/i.test(file?.name ?? '')
-                          ) {
-                            setAvatarFile(file!);
-                          }
-                          ev.target.value = '';
-                        }}
-                      />
-                    </div>
-                  </>
-                </FormControl>
-              </div>
-              <div className="flex pt-1">
-                <div className="w-1/4"></div>
-                <FormMessage />
-              </div>
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="permission"
-          render={({ field }) => (
-            <FormItem className="flex items-center space-y-0">
-              <FormLabel
-                className="text-sm text-muted-foreground whitespace-nowrap w-1/4"
-                tooltip={t('knowledgeConfiguration.permissionsTip')}
-              >
-                {t('knowledgeConfiguration.permissions')}
+      <FormField
+        control={form.control}
+        name="name"
+        render={({ field }) => (
+          <FormItem className="items-center space-y-0">
+            <div className="flex">
+              <FormLabel className="text-sm whitespace-nowrap w-1/4">
+                <span className="text-red-600">*</span>
+                {t('common.name')}
               </FormLabel>
               <FormControl className="w-3/4">
-                <RadioGroup
-                  onValueChange={field.onChange}
-                  value={field.value}
-                  className="flex space-y-1 gap-5"
-                >
-                  <FormItem className="flex items-center space-x-1 space-y-0">
-                    <FormControl>
-                      <RadioGroupItem value="me" />
-                    </FormControl>
-                    <FormLabel className="font-normal">
-                      {t('knowledgeConfiguration.me')}
-                    </FormLabel>
-                  </FormItem>
-                  <FormItem className="flex items-center space-x-1 space-y-0">
-                    <FormControl>
-                      <RadioGroupItem value="team" />
-                    </FormControl>
-                    <FormLabel className="font-normal">
-                      {t('knowledgeConfiguration.team')}
-                    </FormLabel>
-                  </FormItem>
-                </RadioGroup>
+                <Input
+                  {...field}
+                  data-testid="ds-settings-basic-name-input"
+                ></Input>
               </FormControl>
+            </div>
+            <div className="flex pt-1">
+              <div className="w-1/4"></div>
               <FormMessage />
+            </div>
+          </FormItem>
+        )}
+      />
+      {isGoBackend() && (
+        <div className="items-center">
+          <RAGFlowFormItem
+            name="language"
+            label={t('common.language')}
+            horizontal={true}
+          >
+            <SelectWithSearch
+              options={languageOptions}
+              triggerClassName="w-full"
+              testId="ds-settings-basic-language-select"
+            ></SelectWithSearch>
+          </RAGFlowFormItem>
+        </div>
+      )}
+      <FormField
+        control={form.control}
+        name="avatar"
+        render={({ field }) => (
+          <FormItem className="items-center space-y-0">
+            <div className="flex">
+              <FormLabel className="text-sm  whitespace-nowrap w-1/4">
+                {t('setting.avatar')}
+              </FormLabel>
+              <FormControl className="w-3/4">
+                <AvatarUpload
+                  {...field}
+                  uploadInputTestId="ds-settings-basic-avatar-upload"
+                  cropModalTestId="ds-settings-basic-avatar-crop-modal"
+                  cropModalOkButtonTestId="ds-settings-basic-avatar-crop-confirm-btn"
+                ></AvatarUpload>
+              </FormControl>
+            </div>
+            <div className="flex pt-1">
+              <div className="w-1/4"></div>
+              <FormMessage />
+            </div>
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="description"
+        render={({ field }) => {
+          // null initialize empty string
+          if (typeof field.value === 'object' && !field.value) {
+            form.setValue('description', '');
+          }
+          return (
+            <FormItem className="items-center space-y-0">
+              <div className="flex">
+                <FormLabel className="text-sm  whitespace-nowrap w-1/4">
+                  {t('flow.description')}
+                </FormLabel>
+                <FormControl className="w-3/4">
+                  <Input
+                    {...field}
+                    placeholder={t('knowledgeConfiguration.datasetDescription')}
+                    data-testid="ds-settings-basic-description-input"
+                  ></Input>
+                </FormControl>
+              </div>
+              <div className="flex pt-1">
+                <div className="w-1/4"></div>
+                <FormMessage />
+              </div>
             </FormItem>
-          )}
-        />
-      </FormContainer>
-      <div className="text-right pt-4">
-        <Button
-          type="button"
-          disabled={submitLoading}
-          onClick={() => {
-            // console.log('form.formControl: ', form.formState.values);
-            (async () => {
-              let isValidate = await form.formControl.trigger('name');
-              // console.log(isValidate);
-              const { name, description, permission } = form.formState.values;
-              const avatar = avatarBase64Str;
-
-              if (isValidate) {
-                saveKnowledgeConfiguration({
-                  kb_id,
-                  parser_id,
-                  name,
-                  description,
-                  permission,
-                  avatar,
-                });
-              }
-            })();
-          }}
-        >
-          {submitLoading && <Loader2Icon className="animate-spin" />}
-          {t('common.submit')}
-        </Button>
-      </div>
+          );
+        }}
+      />
+      <PermissionFormField></PermissionFormField>
+      <EmbeddingModelItem
+        isEdit={true}
+        ownerTenantId={useKnowledgeBaseContext().knowledgeBase?.tenant_id}
+      ></EmbeddingModelItem>
+      <PageRankFormField></PageRankFormField>
     </>
   );
 }

@@ -1,12 +1,11 @@
 import { useSetModalState } from '@/hooks/common-hooks';
-import { Node, NodeMouseHandler } from '@xyflow/react';
+import { NodeMouseHandler } from '@xyflow/react';
 import get from 'lodash/get';
-import { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Operator } from '../constant';
-import { BeginQuery } from '../interface';
 import useGraphStore from '../store';
 import { useCacheChatLog } from './use-cache-chat-log';
-import { useGetBeginNodeDataQuery } from './use-get-begin-query';
+import { useGetBeginNodeDataInputs } from './use-get-begin-query';
 import { useSaveGraph } from './use-save-graph';
 
 export const useShowFormDrawer = () => {
@@ -15,6 +14,7 @@ export const useShowFormDrawer = () => {
     setClickedNodeId,
     getNode,
     setClickedToolId,
+    getOperatorTypeFromId,
   } = useGraphStore((state) => state);
   const {
     visible: formDrawerVisible,
@@ -22,13 +22,27 @@ export const useShowFormDrawer = () => {
     showModal: showFormDrawer,
   } = useSetModalState();
 
-  const handleShow: NodeMouseHandler = useCallback(
-    (e, node: Node) => {
-      setClickedNodeId(node.id);
-      setClickedToolId(get(e.target, 'dataset.tool'));
+  const handleShow = useCallback(
+    (e: React.MouseEvent<Element>, nodeId: string) => {
+      const toolId = (e.target as HTMLElement).dataset.toolId;
+      const tool = (e.target as HTMLElement).dataset.tool;
+
+      // TODO: Operator type judgment should be used
+      const operatorType = getOperatorTypeFromId(nodeId);
+      if (
+        (operatorType === Operator.Tool && !tool) ||
+        [Operator.LoopStart, Operator.ExitLoop].includes(
+          operatorType as Operator,
+        )
+      ) {
+        return;
+      }
+      setClickedNodeId(nodeId);
+      // Guess this could gracefully handle the case where the tool id is not provided?
+      setClickedToolId(toolId || tool);
       showFormDrawer();
     },
-    [setClickedNodeId, setClickedToolId, showFormDrawer],
+    [getOperatorTypeFromId, setClickedNodeId, setClickedToolId, showFormDrawer],
   );
 
   return {
@@ -57,15 +71,16 @@ export const useShowSingleDebugDrawer = () => {
   };
 };
 
-const ExcludedNodes = [Operator.Note];
+const ExcludedNodes = [Operator.Note, Operator.Placeholder, Operator.File];
 
 export function useShowDrawer({
   drawerVisible,
   hideDrawer,
+  setCurrentMessageId,
 }: {
   drawerVisible: boolean;
   hideDrawer(): void;
-}) {
+} & Pick<ReturnType<typeof useCacheChatLog>, 'setCurrentMessageId'>) {
   const {
     visible: runVisible,
     showModal: showRunModal,
@@ -83,12 +98,14 @@ export function useShowDrawer({
   } = useShowSingleDebugDrawer();
   const { formDrawerVisible, hideFormDrawer, showFormDrawer, clickedNode } =
     useShowFormDrawer();
-  const getBeginNodeDataQuery = useGetBeginNodeDataQuery();
+  const inputs = useGetBeginNodeDataInputs();
+  const { showLogSheet, logSheetVisible, hideLogSheet } = useShowLogSheet({
+    setCurrentMessageId,
+  });
 
   useEffect(() => {
     if (drawerVisible) {
-      const query: BeginQuery[] = getBeginNodeDataQuery();
-      if (query.length > 0) {
+      if (inputs.length > 0) {
         showRunModal();
         hideChatModal();
       } else {
@@ -102,7 +119,7 @@ export function useShowDrawer({
     showChatModal,
     showRunModal,
     drawerVisible,
-    getBeginNodeDataQuery,
+    inputs,
   ]);
 
   const hideRunOrChatDrawer = useCallback(() => {
@@ -119,8 +136,9 @@ export function useShowDrawer({
     (e, node) => {
       if (!ExcludedNodes.some((x) => x === node.data.label)) {
         hideSingleDebugDrawer();
-        hideRunOrChatDrawer();
-        showFormDrawer(e, node);
+        // hideRunOrChatDrawer();
+        hideLogSheet();
+        showFormDrawer(e, node.id);
       }
       // handle single debug icon click
       if (
@@ -131,11 +149,19 @@ export function useShowDrawer({
       }
     },
     [
-      hideRunOrChatDrawer,
+      hideLogSheet,
       hideSingleDebugDrawer,
       showFormDrawer,
       showSingleDebugDrawer,
     ],
+  );
+
+  const showLogSheetExclusive = useCallback(
+    (messageId: string) => {
+      hideFormDrawer();
+      showLogSheet(messageId);
+    },
+    [hideFormDrawer, showLogSheet],
   );
 
   return {
@@ -152,6 +178,9 @@ export function useShowDrawer({
     hideFormDrawer,
     hideRunOrChatDrawer,
     showChatModal,
+    showLogSheet: showLogSheetExclusive,
+    logSheetVisible,
+    hideLogSheet,
   };
 }
 
@@ -173,4 +202,16 @@ export function useShowLogSheet({
     hideLogSheet: hideModal,
     showLogSheet: handleShow,
   };
+}
+
+export function useHideFormSheetOnNodeDeletion({
+  hideFormDrawer,
+}: Pick<ReturnType<typeof useShowFormDrawer>, 'hideFormDrawer'>) {
+  const { nodes, clickedNodeId } = useGraphStore((state) => state);
+
+  useEffect(() => {
+    if (!nodes.some((x) => x.id === clickedNodeId)) {
+      hideFormDrawer();
+    }
+  }, [clickedNodeId, hideFormDrawer, nodes]);
 }

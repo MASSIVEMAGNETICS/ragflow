@@ -1,61 +1,101 @@
-import { IEventList, MessageEventType } from '@/hooks/use-send-message';
+import {
+  IEventList,
+  INodeEvent,
+  MessageEventType,
+} from '@/hooks/use-send-message';
+import { get, isEmpty } from 'lodash';
 import { useCallback, useMemo, useState } from 'react';
+import { MessageWaitSuffix } from '../constant/chat';
 
 export const ExcludeTypes = [
   MessageEventType.Message,
   MessageEventType.MessageEnd,
 ];
 
+const resolveMessageId = (messageId: string) =>
+  messageId?.replace(new RegExp(`${MessageWaitSuffix}$`), '');
+
 export function useCacheChatLog() {
-  const [eventList, setEventList] = useState<IEventList>([]);
+  const [messageIdPool, setMessageIdPool] = useState<
+    Record<string, IEventList>
+  >({});
+
+  const [latestTaskId, setLatestTaskId] = useState('');
+
   const [currentMessageId, setCurrentMessageId] = useState('');
 
   const filterEventListByMessageId = useCallback(
     (messageId: string) => {
-      return eventList.filter((x) => x.message_id === messageId);
+      const resolvedId = resolveMessageId(messageId);
+      return messageIdPool[resolvedId]?.filter(
+        (x) => x.message_id === resolvedId,
+      );
     },
-    [eventList],
+    [messageIdPool],
   );
 
   const filterEventListByEventType = useCallback(
     (eventType: string) => {
-      return eventList.filter((x) => x.event === eventType);
+      const resolvedId = resolveMessageId(currentMessageId);
+      return messageIdPool[resolvedId]?.filter((x) => x.event === eventType);
     },
-    [eventList],
+    [messageIdPool, currentMessageId],
   );
 
   const clearEventList = useCallback(() => {
-    setEventList([]);
+    setMessageIdPool({});
   }, []);
 
-  const addEventList = useCallback((events: IEventList) => {
-    setEventList((list) => {
-      const nextList = [...list];
-      events.forEach((x) => {
-        if (nextList.every((y) => y !== x)) {
-          nextList.push(x);
-        }
+  const addEventList = useCallback((events: IEventList, message_id: string) => {
+    if (!isEmpty(events)) {
+      const taskId = get(events, '0.task_id');
+      setLatestTaskId(taskId);
+
+      setMessageIdPool((prev) => {
+        const list = [...(prev[message_id] ?? [])];
+
+        events.forEach((event) => {
+          if (!list.some((y) => y === event)) {
+            list.push(event);
+          }
+        });
+
+        return { ...prev, [message_id]: list };
       });
-      return nextList;
-    });
+    }
   }, []);
 
   const currentEventListWithoutMessage = useMemo(() => {
-    return eventList.filter(
+    const resolvedId = resolveMessageId(currentMessageId);
+    const list = messageIdPool[resolvedId]?.filter(
       (x) =>
-        x.message_id === currentMessageId &&
-        ExcludeTypes.every((y) => y !== x.event),
+        x.message_id === resolvedId && ExcludeTypes.every((y) => y !== x.event),
     );
-  }, [currentMessageId, eventList]);
+    return list as INodeEvent[];
+  }, [currentMessageId, messageIdPool]);
+
+  const currentEventListWithoutMessageById = useCallback(
+    (messageId: string) => {
+      const resolvedId = resolveMessageId(messageId);
+      const list = messageIdPool[resolvedId]?.filter(
+        (x) =>
+          x.message_id === resolvedId &&
+          ExcludeTypes.every((y) => y !== x.event),
+      );
+      return list as INodeEvent[];
+    },
+    [messageIdPool],
+  );
 
   return {
-    eventList,
     currentEventListWithoutMessage,
-    setEventList,
+    currentEventListWithoutMessageById,
     clearEventList,
     addEventList,
     filterEventListByEventType,
     filterEventListByMessageId,
     setCurrentMessageId,
+    currentMessageId,
+    latestTaskId,
   };
 }
